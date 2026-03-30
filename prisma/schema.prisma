@@ -1,0 +1,590 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===================================
+// ⭐️ Enums
+// ===================================
+// 사용자 성별
+enum Gender {
+  NONE // 선택 안 함
+  MALE // 남성
+  FEMALE // 여성
+}
+
+// 사용자 역할
+enum Role {
+  USER // 일반 사용자(독자이자 작가)
+  ADMIN // 관리자
+  SUPER_ADMIN // 최고 관리자
+}
+
+// 사용자 상태
+enum UserStatus {
+  PENDING_VERIFICATION // 이메일 인증 대기 중
+  ACTIVE // 활성 상태
+  SUSPENDED // 정지됨
+  WITHDRAWN // 탈퇴됨
+}
+
+// 소셜 로그인 제공자
+enum AuthProvider {
+  LOCAL // 이메일/비밀번호 로그인
+  GOOGLE // 구글
+  NAVER // 네이버
+  KAKAO // 카카오
+}
+
+// 소설 상태
+enum NovelStatus {
+  DRAFT // 초안
+  ONGOING // 연재 중
+  HIATUS // 연재 중단
+  COMPLETED // 완결
+  HIDDEN // 숨김
+}
+
+// 소설 공개 범위
+enum NovelVisibility {
+  PUBLIC // 공개
+  UNLISTED // 비공개(링크를 아는 사람만 접근 가능)
+  PRIVATE // 비공개(작성자만 접근 가능)
+}
+
+// 연재 일정 유형
+enum SerialScheduleType {
+  FREE // 자유 연재
+  DAILY // 매일
+  WEEKLY // 매주
+}
+
+// 챕터 상태
+enum ChapterStatus {
+  DRAFT // 초안
+  SCHEDULED // 예약 발행
+  PUBLISHED // 발행됨
+  ARCHIVED // 보관됨
+}
+
+// 업로드된 자산 유형
+enum AssetKind {
+  PROFILE // 사용자 프로필 이미지
+  NOVEL_COVER // 소설 표지 이미지
+  CHAPTER_IMAGE // 챕터 내 이미지
+  ETC // 기타 (예: 작가 소개 이미지, 이벤트 배너 등)
+}
+
+// 파일 저장소 제공자
+enum StorageProvider {
+  LOCAL // 로컬 스토리지
+  S3 // 아마존 S3
+}
+
+// 댓글 신고 상태
+enum CommentReportStatus {
+  PENDING // 신고 접수됨
+  RESOLVED // 신고 처리됨
+  REJECTED // 신고 거부됨
+}
+
+// 결제 제공자
+enum PaymentProvider {
+  PORTONE
+}
+
+// 결제 상태
+enum MoneyChargeStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELED
+}
+
+// 무료 머니 지급 출처
+enum FreeMoneySource {
+  REFERRAL_REWARD
+  EVENT_REWARD
+  GIFT
+}
+
+// 알림 유형
+enum NotificationType {
+  NOVEL_NEW_CHAPTER
+}
+
+// ===================================
+// ⭐️ 모델
+// ===================================
+// 1) 사용자 모델
+model User {
+  id                             Int        @id @default(autoincrement())
+  email                          String     @unique @db.VarChar(320)
+  passwordHash                   String?
+  name                           String
+  nickName                       String?    @unique @db.VarChar(30)
+  birthDate                      DateTime   @db.Date
+  gender                         Gender     @default(NONE)
+  role                           Role       @default(USER)
+  sessionVersion                 Int        @default(0) 
+  status                         UserStatus @default(PENDING_VERIFICATION)
+  bio                            String?
+  profileImageUrl                String?
+  profileImageAssetId            Int?       @unique
+  identityVerifiedAt             DateTime?
+  adultVerifiedAt                DateTime?
+  marketingConsent               Boolean    @default(false)
+  privacyConsent                 Boolean    @default(false)
+  isEmailVerified                Boolean    @default(false)
+  emailVerifiedAt                DateTime?
+  referralCode                   String     @unique @db.VarChar(20)
+  referredById                   Int?
+  referralBenefitGranted         Boolean    @default(false)
+  chargedMoney                   Int        @default(0)
+  freeMoney                      Int        @default(0)
+  novelUpdateNotificationEnabled Boolean    @default(true)
+  lastLoginAt                    DateTime?
+  readCount                      Int        @default(0)
+  visitCount                     Int        @default(0)
+  favoriteGenres                 String[]   @default([])
+  createdAt                      DateTime   @default(now())
+  updatedAt                      DateTime   @updatedAt
+  deletedAt                      DateTime?
+  anonymizedAt                   DateTime?
+
+  referredBy               User?                    @relation("UserReferrals", fields: [referredById], references: [id], onDelete: SetNull)
+  referrals                User[]                   @relation("UserReferrals")
+  profileImageAsset        UploadAsset?             @relation("UserProfileImage", fields: [profileImageAssetId], references: [id], onDelete: SetNull)
+  socialAccounts           UserSocialAccount[]
+  refreshTokens            UserRefreshToken[]
+  emailVerificationTokens  EmailVerificationToken[]
+  passwordResetTokens      PasswordResetToken[]
+  novels                   Novel[]
+  chapters                 Chapter[]
+  chapterLikes             ChapterLike[]
+  commentLikes             CommentLike[]
+  novelLikes               NovelLike[]
+  bookmarks                NovelBookmark[]
+  comments                 Comment[]
+  chapterPurchases         ChapterPurchase[]
+  blockedComments          CommentBlock[]
+  commentReports           CommentReport[]
+  moneyCharges             MoneyCharge[]
+  freeMoneyGrants          FreeMoneyGrant[]         @relation("UserFreeMoneyGrants")
+  triggeredFreeMoneyGrants FreeMoneyGrant[]         @relation("FreeMoneyGrantSourceUser")
+  uploadedAssets           UploadAsset[]            @relation("UploadedAssets")
+  notifications            Notification[]
+
+  @@index([status])
+  @@index([role])
+  @@index([referredById])
+  @@index([createdAt])
+}
+
+// 2) 소셜 로그인 계정 모델
+model UserSocialAccount {
+  id             Int          @id @default(autoincrement())
+  userId         Int
+  provider       AuthProvider
+  providerUserId String       @db.VarChar(191)
+  email          String?
+  accessToken    String?
+  refreshToken   String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+}
+
+// 3) 사용자 리프레시 토큰 모델
+model UserRefreshToken {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  tokenHash  String
+  userAgent  String?   @db.VarChar(500)
+  ipAddress  String?   @db.VarChar(64)
+  autoLogin  Boolean   @default(false)
+  expiresAt  DateTime
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// 4) 이메일 인증 토큰 모델
+model EmailVerificationToken {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  tokenHash  String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// 5) 비밀번호 재설정 토큰 모델
+model PasswordResetToken {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  codeHash   String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// 6) 소설 모델
+model Novel {
+  id                     Int                @id @default(autoincrement())
+  authorId               Int
+  coverAssetId           Int?               @unique
+  title                  String
+  slug                   String             @unique @db.VarChar(220)
+  summary                String
+  description            String?
+  coverImageUrl          String?
+  status                 NovelStatus        @default(DRAFT)
+  visibility             NovelVisibility    @default(PUBLIC)
+  serialScheduleType     SerialScheduleType @default(FREE)
+  serialScheduleDays     String[]           @default([])
+  isCompleted            Boolean            @default(false)
+  ageRating              Int                @default(0)
+  publishedAt            DateTime?
+  completedAt            DateTime?
+  lastChapterPublishedAt DateTime?
+  chapterCount           Int                @default(0)
+  publishedChapterCount  Int                @default(0)
+  likeCount              Int                @default(0)
+  bookmarkCount          Int                @default(0)
+  commentCount           Int                @default(0)
+  viewCount              Int                @default(0)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  deletedAt              DateTime?
+
+  author     User              @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  coverAsset UploadAsset?      @relation("NovelCoverImage", fields: [coverAssetId], references: [id], onDelete: SetNull)
+  genres     NovelGenre[]
+  tags       NovelTag[]
+  chapters   Chapter[]
+  likes      NovelLike[]
+  bookmarks  NovelBookmark[]
+  comments   Comment[]
+  purchases  ChapterPurchase[]
+  assets     UploadAsset[]     @relation("NovelAssets")
+
+  @@index([authorId])
+  @@index([status, visibility])
+  @@index([publishedAt])
+  @@index([lastChapterPublishedAt])
+  @@index([createdAt])
+}
+
+// 7) 장르 모델
+model Genre {
+  id        Int      @id @default(autoincrement())
+  name      String
+  slug      String
+  createdAt DateTime @default(now())
+
+  novels NovelGenre[]
+}
+
+// 8) 소설-장르 연결 모델 (다대다)
+model NovelGenre {
+  novelId Int
+  genreId Int
+
+  novel Novel @relation(fields: [novelId], references: [id], onDelete: Cascade)
+  genre Genre @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([novelId, genreId])
+  @@index([genreId])
+}
+
+// 9) 태그 모델
+model NovelTag {
+  id        Int      @id @default(autoincrement())
+  novelId   Int
+  name      String
+  createdAt DateTime @default(now())
+
+  novel Novel @relation(fields: [novelId], references: [id], onDelete: Cascade)
+
+  @@unique([novelId, name])
+  @@index([name])
+}
+
+// 10) 챕터 모델
+model Chapter {
+  id                Int           @id @default(autoincrement())
+  novelId           Int
+  authorId          Int
+  title             String
+  number            Int
+  status            ChapterStatus @default(DRAFT)
+  content           String
+  summary           String?
+  thumbnailImageUrl String?
+  wordCount         Int           @default(0)
+  isFree            Boolean       @default(true)
+  price             Int           @default(0)
+  publishedAt       DateTime?
+  scheduledAt       DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  deletedAt         DateTime?
+  likeCount         Int           @default(0)
+  commentCount      Int           @default(0)
+  viewCount         Int           @default(0)
+
+  novel     Novel             @relation(fields: [novelId], references: [id], onDelete: Cascade)
+  author    User              @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  comments  Comment[]
+  likes     ChapterLike[]
+  purchases ChapterPurchase[]
+  assets    UploadAsset[]     @relation("ChapterAssets")
+
+  @@unique([novelId, number])
+  @@index([novelId, status])
+  @@index([authorId])
+  @@index([publishedAt])
+}
+
+// 11) 댓글 모델
+model Comment {
+  id         Int       @id @default(autoincrement())
+  novelId    Int?
+  chapterId  Int?
+  userId     Int
+  parentId   Int?
+  content    String
+  likeCount  Int       @default(0)
+  replyCount Int       @default(0)
+  isDeleted  Boolean   @default(false)
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  novel   Novel?          @relation(fields: [novelId], references: [id], onDelete: Cascade)
+  chapter Chapter?        @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent  Comment?        @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies Comment[]       @relation("CommentReplies")
+  likes   CommentLike[]
+  reports CommentReport[]
+  blocks  CommentBlock[]
+
+  @@index([novelId])
+  @@index([chapterId])
+  @@index([userId])
+  @@index([parentId])
+  @@index([createdAt])
+}
+
+// 12) 좋아요 및 북마크 모델
+model NovelLike {
+  userId    Int
+  novelId   Int
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  novel Novel @relation(fields: [novelId], references: [id], onDelete: Cascade)
+
+  @@id([userId, novelId])
+  @@index([novelId])
+}
+
+model ChapterLike {
+  userId    Int
+  chapterId Int
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@id([userId, chapterId])
+  @@index([chapterId])
+}
+
+model CommentLike {
+  userId    Int
+  commentId Int
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@id([userId, commentId])
+  @@index([commentId])
+}
+
+// 13) 북마크 모델
+model NovelBookmark {
+  userId    Int
+  novelId   Int
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  novel Novel @relation(fields: [novelId], references: [id], onDelete: Cascade)
+
+  @@id([userId, novelId])
+  @@index([novelId])
+}
+
+model Notification {
+  id        Int              @id @default(autoincrement())
+  userId    Int
+  type      NotificationType
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+  readAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model ChapterPurchase {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  novelId     Int
+  chapterId   Int
+  price       Int
+  freeUsed    Int      @default(0)
+  chargedUsed Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  novel   Novel   @relation(fields: [novelId], references: [id], onDelete: Cascade)
+  chapter Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, chapterId])
+  @@index([novelId])
+  @@index([chapterId])
+}
+
+model CommentBlock {
+  userId    Int
+  commentId Int
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@id([userId, commentId])
+  @@index([commentId])
+}
+
+model CommentReport {
+  id         Int                 @id @default(autoincrement())
+  commentId  Int
+  reporterId Int
+  reason     String
+  status     CommentReportStatus @default(PENDING)
+  createdAt  DateTime            @default(now())
+  resolvedAt DateTime?
+
+  comment  Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  reporter User    @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@unique([commentId, reporterId])
+  @@index([reporterId])
+  @@index([status])
+}
+
+model MoneyCharge {
+  id          Int               @id @default(autoincrement())
+  userId      Int
+  provider    PaymentProvider   @default(PORTONE)
+  paymentId   String            @unique
+  orderName   String
+  amount      Int
+  status      MoneyChargeStatus @default(PENDING)
+  paidAt      DateTime?
+  failedAt    DateTime?
+  canceledAt  DateTime?
+  receiptUrl  String?
+  rawResponse Json?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+}
+
+model FreeMoneyGrant {
+  id              Int             @id @default(autoincrement())
+  userId          Int
+  sourceType      FreeMoneySource
+  amount          Int
+  remainingAmount Int
+  expiresAt       DateTime?
+  description     String?
+  sourceUserId    Int?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  user       User  @relation("UserFreeMoneyGrants", fields: [userId], references: [id], onDelete: Cascade)
+  sourceUser User? @relation("FreeMoneyGrantSourceUser", fields: [sourceUserId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, sourceType, sourceUserId])
+  @@index([userId, expiresAt])
+  @@index([sourceType])
+  @@index([sourceUserId])
+}
+
+// 14) 업로드된 자산 모델
+model UploadAsset {
+  id              Int             @id @default(autoincrement())
+  uploadedById    Int
+  novelId         Int?
+  chapterId       Int?
+  kind            AssetKind
+  storageProvider StorageProvider @default(LOCAL)
+  originalName    String
+  mimeType        String
+  extension       String?
+  fileSize        Int
+  diskPath        String?
+  url             String
+  width           Int?
+  height          Int?
+  createdAt       DateTime        @default(now())
+  deletedAt       DateTime?
+
+  uploadedBy  User     @relation("UploadedAssets", fields: [uploadedById], references: [id], onDelete: Restrict)
+  novel       Novel?   @relation("NovelAssets", fields: [novelId], references: [id], onDelete: Cascade)
+  chapter     Chapter? @relation("ChapterAssets", fields: [chapterId], references: [id], onDelete: Cascade)
+  profileUser User?    @relation("UserProfileImage")
+  coverNovel  Novel?   @relation("NovelCoverImage")
+
+  @@index([uploadedById])
+  @@index([novelId])
+  @@index([chapterId])
+  @@index([kind])
+}

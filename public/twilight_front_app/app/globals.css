@@ -1,0 +1,6 @@
+@import '../src/frontend/styles/index.css';
+
+html,
+body {
+  min-height: 100%;
+}

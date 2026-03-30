@@ -1,0 +1,67 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: twilight-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: twilight
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d twilight']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: twilight-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/twilight
+      PORT: 3113
+      NODE_ENV: production
+      BASE_URL: http://localhost:3113
+      CLIENT_URL: http://localhost:3000
+      FILE_UPLOAD_PATH: ./public/uploads
+      ACCESS_SECRET: change-me-access-secret
+      REFRESH_SECRET: change-me-refresh-secret
+      ACCESS_EXPIRES_IN: 15m
+      REFRESH_EXPIRES_IN: 7d
+      BCRYPT_SALT_ROUNDS: 10
+      DEBUG_MODE: false
+      LOG_LEVEL: info
+      PRISMA_QUERY_LOG: false
+    command: sh -c "npm run prisma:deploy && node dist/server.js"
+    ports:
+      - '3113:3113'
+    volumes:
+      - uploads-data:/app/public/uploads
+
+  web:
+    build:
+      context: ./public/twilight_front_app
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:3113/api
+        NEXT_PUBLIC_API_ORIGIN: http://localhost:3113
+    container_name: twilight-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - '3000:3000'
+
+volumes:
+  postgres-data:
+  uploads-data:
+
